@@ -94,6 +94,8 @@ struct ImGui_ImplGlfw_Data
     GLFWcursor*             MouseCursors[ImGuiMouseCursor_COUNT];
     ImVec2                  LastValidMousePos;
     bool                    InstalledCallbacks;
+    bool                    NativePixels;       // SDR++: render in framebuffer pixels, ignore compositor scaling
+    ImVec2                  MouseScale;         // SDR++: framebuffer pixels per window coordinate (1 unless NativePixels)
 
     // Chain GLFW callbacks: our callbacks will call the user's previously installed callbacks, if any.
     GLFWwindowfocusfun      PrevUserCallbackWindowFocus;
@@ -338,9 +340,24 @@ void ImGui_ImplGlfw_CursorPosCallback(GLFWwindow* window, double x, double y)
     if (bd->PrevUserCallbackCursorPos != NULL && window == bd->Window)
         bd->PrevUserCallbackCursorPos(window, x, y);
 
+    x *= bd->MouseScale.x;
+    y *= bd->MouseScale.y;
     ImGuiIO& io = ImGui::GetIO();
     io.AddMousePosEvent((float)x, (float)y);
     bd->LastValidMousePos = ImVec2((float)x, (float)y);
+}
+
+void ImGui_ImplGlfw_SetNativePixels(bool enabled)
+{
+    ImGui_ImplGlfw_Data* bd = ImGui_ImplGlfw_GetBackendData();
+    IM_ASSERT(bd != NULL && "Did you call ImGui_ImplGlfw_InitForXXX()?");
+    bd->NativePixels = enabled;
+}
+
+ImVec2 ImGui_ImplGlfw_GetMouseScale()
+{
+    ImGui_ImplGlfw_Data* bd = ImGui_ImplGlfw_GetBackendData();
+    return bd ? bd->MouseScale : ImVec2(1.0f, 1.0f);
 }
 
 // Workaround: X11 seems to send spurious Leave/Enter events which would make us lose our position,
@@ -436,6 +453,7 @@ static bool ImGui_ImplGlfw_Init(GLFWwindow* window, bool install_callbacks, Glfw
 
     bd->Window = window;
     bd->Time = 0.0;
+    bd->MouseScale = ImVec2(1.0f, 1.0f);
 
     io.SetClipboardTextFn = ImGui_ImplGlfw_SetClipboardText;
     io.GetClipboardTextFn = ImGui_ImplGlfw_GetClipboardText;
@@ -523,13 +541,15 @@ static void ImGui_ImplGlfw_UpdateMouseData()
     {
         // (Optional) Set OS mouse position from Dear ImGui if requested (rarely used, only when ImGuiConfigFlags_NavEnableSetMousePos is enabled by user)
         if (io.WantSetMousePos)
-            glfwSetCursorPos(bd->Window, (double)io.MousePos.x, (double)io.MousePos.y);
+            glfwSetCursorPos(bd->Window, (double)(io.MousePos.x / bd->MouseScale.x), (double)(io.MousePos.y / bd->MouseScale.y));
 
         // (Optional) Fallback to provide mouse position when focused (ImGui_ImplGlfw_CursorPosCallback already provides this when hovered or captured)
         if (is_app_focused && bd->MouseWindow == NULL)
         {
             double mouse_x, mouse_y;
             glfwGetCursorPos(bd->Window, &mouse_x, &mouse_y);
+            mouse_x *= bd->MouseScale.x;
+            mouse_y *= bd->MouseScale.y;
             io.AddMousePosEvent((float)mouse_x, (float)mouse_y);
             bd->LastValidMousePos = ImVec2((float)mouse_x, (float)mouse_y);
         }
@@ -622,9 +642,22 @@ void ImGui_ImplGlfw_NewFrame()
     int display_w, display_h;
     glfwGetWindowSize(bd->Window, &w, &h);
     glfwGetFramebufferSize(bd->Window, &display_w, &display_h);
-    io.DisplaySize = ImVec2((float)w, (float)h);
-    if (w > 0 && h > 0)
-        io.DisplayFramebufferScale = ImVec2((float)display_w / (float)w, (float)display_h / (float)h);
+    if (bd->NativePixels)
+    {
+        // SDR++: lay out the UI in framebuffer pixels so it maps 1:1 to the screen
+        // regardless of the compositor/OS scale factor (e.g. Wayland fractional scaling).
+        io.DisplaySize = ImVec2((float)display_w, (float)display_h);
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        if (w > 0 && h > 0)
+            bd->MouseScale = ImVec2((float)display_w / (float)w, (float)display_h / (float)h);
+    }
+    else
+    {
+        io.DisplaySize = ImVec2((float)w, (float)h);
+        if (w > 0 && h > 0)
+            io.DisplayFramebufferScale = ImVec2((float)display_w / (float)w, (float)display_h / (float)h);
+        bd->MouseScale = ImVec2(1.0f, 1.0f);
+    }
 
     // Setup time step
     double current_time = glfwGetTime();

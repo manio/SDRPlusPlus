@@ -233,6 +233,7 @@ int sdrpp_main(int argc, char* argv[]) {
 #else
     defConfig["uiScale"] = 1.0f;
 #endif
+    defConfig["nativePixels"] = false;
 
     defConfig["modules"] = json::array();
 

@@ -41,6 +41,7 @@ namespace backend {
 
     bool maximized = false;
     bool fullScreen = false;
+    bool nativePixels = false;
     int winHeight;
     int winWidth;
     bool _maximized = maximized;
@@ -69,6 +70,7 @@ namespace backend {
         winHeight = core::configManager.conf["windowSize"]["h"];
         maximized = core::configManager.conf["maximized"];
         fullScreen = core::configManager.conf["fullscreen"];
+        nativePixels = core::configManager.conf["nativePixels"];
         core::configManager.release();
 
         // Setup window
@@ -176,6 +178,8 @@ namespace backend {
 
         // Setup Platform/Renderer bindings
         ImGui_ImplGlfw_InitForOpenGL(window, true);
+        ImGui_ImplGlfw_SetNativePixels(nativePixels);
+        if (nativePixels) { flog::info("Native pixels: ON (ignoring OS/compositor scaling)"); }
 
         if (!ImGui_ImplOpenGL3_Init(glsl_version)) {
             // If init fail, try to fall back on GLSL 1.2
@@ -222,11 +226,20 @@ namespace backend {
         glfwSwapBuffers(window);
     }
 
+    // Mouse positions here are in ImGui coordinates (which may differ from window
+    // coordinates when native pixels mode is enabled on a scaled display)
     void getMouseScreenPos(double& x, double& y) {
         glfwGetCursorPos(window, &x, &y);
+        ImVec2 scale = ImGui_ImplGlfw_GetMouseScale();
+        x *= scale.x;
+        y *= scale.y;
     }
 
     void setMouseScreenPos(double x, double y) {
+        ImVec2 scale = ImGui_ImplGlfw_GetMouseScale();
+        x /= scale.x;
+        y /= scale.y;
+
         // Tell GLFW to move the cursor and then manually fire the event
         glfwSetCursorPos(window, x, y);
         ImGui_ImplGlfw_CursorPosCallback(window, x, y);
@@ -284,7 +297,7 @@ namespace backend {
 
             if (winWidth > 0 && winHeight > 0) {
                 ImGui::SetNextWindowPos(ImVec2(0, 0));
-                ImGui::SetNextWindowSize(ImVec2(_winWidth, _winHeight));
+                ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
                 gui::mainWindow.draw();
             }
 

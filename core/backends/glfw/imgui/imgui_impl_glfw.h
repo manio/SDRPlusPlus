@@ -29,6 +29,11 @@ IMGUI_IMPL_API bool     ImGui_ImplGlfw_InitForOther(GLFWwindow* window, bool ins
 IMGUI_IMPL_API void     ImGui_ImplGlfw_Shutdown();
 IMGUI_IMPL_API void     ImGui_ImplGlfw_NewFrame();
 
+// SDR++: when enabled, ImGui works in framebuffer pixels instead of window coordinates
+// (no upscaling by the compositor scale factor). Mouse input is converted accordingly.
+IMGUI_IMPL_API void     ImGui_ImplGlfw_SetNativePixels(bool enabled);
+IMGUI_IMPL_API ImVec2   ImGui_ImplGlfw_GetMouseScale();
+
 // GLFW callbacks (installer)
 // - When calling Init with 'install_callbacks=true': ImGui_ImplGlfw_InstallCallbacks() is called. GLFW callbacks will be installed for you. They will chain-call user's previously installed callbacks, if any.
 // - When calling Init with 'install_callbacks=false': GLFW callbacks won't be installed. You will need to call individual function yourself from your own GLFW callbacks.
