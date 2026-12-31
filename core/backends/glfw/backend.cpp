@@ -41,6 +41,7 @@ namespace backend {
 
     bool maximized = false;
     bool fullScreen = false;
+    bool nativePixels = false;
     int winHeight;
     int winWidth;
     bool _maximized = maximized;
@@ -62,6 +63,21 @@ namespace backend {
         }
     }
 
+    // Framebuffer pixels per window coordinate (always 1 unless native pixels mode is enabled)
+    ImVec2 getPixelScale() {
+        if (!nativePixels) { return ImVec2(1.0f, 1.0f); }
+        int w, h, fbWidth, fbHeight;
+        glfwGetWindowSize(window, &w, &h);
+        glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+        if (w <= 0 || h <= 0) { return ImVec2(1.0f, 1.0f); }
+        return ImVec2((float)fbWidth / (float)w, (float)fbHeight / (float)h);
+    }
+
+    static void native_cursor_pos_callback(GLFWwindow* window, double x, double y) {
+        ImVec2 scale = getPixelScale();
+        ImGui_ImplGlfw_CursorPosCallback(window, x * scale.x, y * scale.y);
+    }
+
     int init(std::string resDir) {
         // Load config
         core::configManager.acquire();
@@ -69,6 +85,7 @@ namespace backend {
         winHeight = core::configManager.conf["windowSize"]["h"];
         maximized = core::configManager.conf["maximized"];
         fullScreen = core::configManager.conf["fullscreen"];
+        nativePixels = core::configManager.conf["nativePixels"];
         core::configManager.release();
 
         // Setup window
@@ -176,6 +193,11 @@ namespace backend {
 
         // Setup Platform/Renderer bindings
         ImGui_ImplGlfw_InitForOpenGL(window, true);
+        if (nativePixels) {
+            flog::info("Native pixels: ON (ignoring OS/compositor scaling)");
+            // Replaces the callback installed by ImGui and forwards to it with scaled coordinates
+            glfwSetCursorPosCallback(window, native_cursor_pos_callback);
+        }
 
         if (!ImGui_ImplOpenGL3_Init(glsl_version)) {
             // If init fail, try to fall back on GLSL 1.2
@@ -201,10 +223,29 @@ namespace backend {
         return 0;
     }
 
+    // Override what the ImGui GLFW backend has just set up so that the UI is laid out
+    // in framebuffer pixels instead of window coordinates
+    void applyNativePixels() {
+        int fbWidth, fbHeight;
+        glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(fbWidth, fbHeight);
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+
+        // When focused but not hovered, the ImGui backend polls the cursor position itself
+        // in window coordinates, so follow up with the scaled one
+        if (glfwGetWindowAttrib(window, GLFW_FOCUSED) && !glfwGetWindowAttrib(window, GLFW_HOVERED)) {
+            double x, y;
+            glfwGetCursorPos(window, &x, &y);
+            native_cursor_pos_callback(window, x, y);
+        }
+    }
+
     void beginFrame() {
         // Start the Dear ImGui frame
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        if (nativePixels) { applyNativePixels(); }
         ImGui::NewFrame();
     }
 
@@ -222,13 +263,20 @@ namespace backend {
         glfwSwapBuffers(window);
     }
 
+    // Mouse positions here are in ImGui coordinates (which may differ from window
+    // coordinates when native pixels mode is enabled on a scaled display)
     void getMouseScreenPos(double& x, double& y) {
         glfwGetCursorPos(window, &x, &y);
+        ImVec2 scale = getPixelScale();
+        x *= scale.x;
+        y *= scale.y;
     }
 
     void setMouseScreenPos(double x, double y) {
+        ImVec2 scale = getPixelScale();
+
         // Tell GLFW to move the cursor and then manually fire the event
-        glfwSetCursorPos(window, x, y);
+        glfwSetCursorPos(window, x / scale.x, y / scale.y);
         ImGui_ImplGlfw_CursorPosCallback(window, x, y);
     }
 
@@ -284,7 +332,7 @@ namespace backend {
 
             if (winWidth > 0 && winHeight > 0) {
                 ImGui::SetNextWindowPos(ImVec2(0, 0));
-                ImGui::SetNextWindowSize(ImVec2(_winWidth, _winHeight));
+                ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
                 gui::mainWindow.draw();
             }
 

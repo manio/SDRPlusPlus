@@ -21,6 +21,7 @@ namespace displaymenu {
     int fftRate = 20;
     int fftSizeId = 0;
     int uiScaleId = 0;
+    bool nativePixels = false;
     bool restartRequired = false;
     bool fftHold = false;
     int fftHoldSpeed = 60;
@@ -110,6 +111,7 @@ namespace displaymenu {
         uiScales.define(3.0f, "300%", 3.0f);
         uiScales.define(4.0f, "400%", 4.0f);
         uiScaleId = uiScales.valueId(style::uiScale);
+        nativePixels = core::configManager.conf["nativePixels"];
     }
 
     void setWaterfallShown(bool shown) {
@@ -200,6 +202,15 @@ namespace displaymenu {
             core::configManager.release(true);
             restartRequired = true;
         }
+
+#ifndef __ANDROID__
+        if (ImGui::Checkbox("Native Pixels (ignore OS scaling)##_sdrpp", &nativePixels)) {
+            core::configManager.acquire();
+            core::configManager.conf["nativePixels"] = nativePixels;
+            core::configManager.release(true);
+            restartRequired = true;
+        }
+#endif
 
         ImGui::LeftLabel("FFT Framerate");
         ImGui::SetNextItemWidth(menuWidth - ImGui::GetCursorPosX());
